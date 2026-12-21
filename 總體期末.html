@@ -62,7 +62,10 @@ main{max-width:860px;margin:0 auto;padding:16px}
 .figwrap{position:relative;width:100%}
 .figwrap.wide{min-width:560px}.figwrap.mid{min-width:380px}
 .swipe{font-size:12px;color:var(--muted);display:none}@media(max-width:600px){.swipe{display:block}}
-.figwrap svg{display:block;width:100%;height:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;touch-action:none}
+.figwrap svg{display:block;width:100%;height:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.figwrap canvas.draw{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.figwrap canvas.pan{pointer-events:none}
+body.drawing{overscroll-behavior:none}
 .figwrap canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:10px}
 .tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
 .tools .btn{margin:0;padding:4px 10px;font-size:13px}.tools .btn.on{background:var(--accent-soft);border-color:var(--accent)}
@@ -111,7 +114,8 @@ const CHS = ["7", "8", "9", "G"];
 const ZH = {"7": "Ch7 資產市場、貨幣與物價", "8": "Ch8 景氣循環", "9": "Ch9 IS–LM／AD–AS", "G": "畫圖題（逐步畫圖詳解）"};
 const APP = "macro-ch7-9-quiz", ROUND = 20;
 const CHANGELOG = [
-  ["2026-12-20", "第一版：Ch7、Ch8、Ch9 選擇題 115 題（核心 68 題）＋ 15 題畫圖題（草稿板＋逐步畫圖詳解）。依考前複習包出題。"]
+  ["2026-12-20", "第一版：Ch7、Ch8、Ch9 選擇題 115 題（核心 68 題）＋ 15 題畫圖題（草稿板＋逐步畫圖詳解）。依考前複習包出題。"],
+  ["2026-12-21", "修正：手機上畫草稿時畫面會跟著捲動；寬圖新增「✋ 移動圖」切換。"]
 ];
 const LS = {get(k, d) { try { const v = localStorage.getItem(APP + ":" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
             set(k, v) { try { localStorage.setItem(APP + ":" + k, JSON.stringify(v)); } catch (e) {} }};
@@ -225,23 +229,25 @@ function player(container, figKey, overlay) {
 function sketchPad(container, figKey) {
   const fig = FIGS[figKey];
   container.innerHTML = `<div class="small" style="margin-bottom:4px">✏️ 先在空白座標軸上自己畫（手指或滑鼠），送出後會把你的草稿疊在正確圖上比較。</div>
-    <div class="tools"><button class="btn on" data-c="ink">黑筆</button><button class="btn" data-c="red">紅筆（變動後）</button><button class="btn" data-c="erase">橡皮擦</button><button class="btn" data-c="clear">清除</button></div>
-    ${fig.w > 500 ? '<div class="swipe">↔ 兩格圖，可左右滑動（在圖外滑動）</div>' : ""}<div class="figscroll"><div class="figwrap ${fig.w > 500 ? "wide" : "mid"}"></div></div>`;
+    <div class="tools"><button class="btn on" data-c="ink">黑筆</button><button class="btn" data-c="red">紅筆（變動後）</button><button class="btn" data-c="erase">橡皮擦</button><button class="btn" data-c="clear">清除</button>${fig.w > 500 ? '<button class="btn" data-c="pan">✋ 移動圖</button>' : ""}</div>
+    ${fig.w > 500 ? '<div class="swipe">兩格圖比較寬：按「✋ 移動圖」可左右滑動，再按筆回到畫圖</div>' : ""}<div class="figscroll"><div class="figwrap ${fig.w > 500 ? "wide" : "mid"}"></div></div>`;
   const wrap = container.querySelector(".figwrap"); const bsvg = makeSvg(fig); wrap.appendChild(bsvg); renderUpTo(bsvg, fig, 0, false);
   const cv = document.createElement("canvas"); cv.width = fig.w * 2; cv.height = fig.h * 2; wrap.appendChild(cv);
   const ctx = cv.getContext("2d"); ctx.scale(2, 2); ctx.lineCap = "round"; ctx.lineJoin = "round";
   let mode = "ink", down = false, last = null;
   const css = getComputedStyle(document.documentElement);
   const pos = ev => { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * fig.w, (ev.clientY - r.top) / r.height * fig.h]; };
-  cv.addEventListener("pointerdown", ev => { down = true; last = pos(ev); cv.setPointerCapture(ev.pointerId); ev.preventDefault(); });
+  cv.className = "draw";
+  ["touchstart", "touchmove"].forEach(t => cv.addEventListener(t, ev => { if (mode !== "pan") ev.preventDefault(); }, {passive: false}));
+  cv.addEventListener("pointerdown", ev => { down = true; last = pos(ev); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} document.body.classList.add("drawing"); ev.preventDefault(); });
   cv.addEventListener("pointermove", ev => { if (!down) return; const p = pos(ev);
     ctx.globalCompositeOperation = mode === "erase" ? "destination-out" : "source-over";
     ctx.strokeStyle = mode === "red" ? css.getPropertyValue("--red") : "#2a9d8f"; ctx.lineWidth = mode === "erase" ? 16 : 2.6;
     ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); last = p; ev.preventDefault(); });
-  ["pointerup", "pointercancel", "pointerleave"].forEach(t => cv.addEventListener(t, () => { down = false; }));
+  ["pointerup", "pointercancel"].forEach(t => cv.addEventListener(t, () => { down = false; document.body.classList.remove("drawing"); }));
   container.querySelectorAll(".tools button").forEach(b => b.onclick = () => {
     if (b.dataset.c === "clear") { ctx.clearRect(0, 0, fig.w, fig.h); return; }
-    mode = b.dataset.c; container.querySelectorAll(".tools button").forEach(x => x.classList.toggle("on", x === b)); });
+    mode = b.dataset.c; cv.className = mode === "pan" ? "pan" : "draw"; container.querySelectorAll(".tools button").forEach(x => x.classList.toggle("on", x === b)); });
   return cv;
 }
 
